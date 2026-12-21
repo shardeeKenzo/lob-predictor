@@ -1,0 +1,24 @@
+# Recorded market data — never commit
+data/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# IDEs
+.idea/
+.vscode/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Local Claude Code settings
+.claude/settings.local.json
+
+# Local-only: Claude Code instructions and generated tool output
+CLAUDE.md
+.enola/

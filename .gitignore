@@ -15,10 +15,3 @@ venv/
 # OS
 .DS_Store
 Thumbs.db
-
-# Local Claude Code settings
-.claude/settings.local.json
-
-# Local-only: Claude Code instructions and generated tool output
-CLAUDE.md
-.enola/

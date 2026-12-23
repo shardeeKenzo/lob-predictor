@@ -10,15 +10,15 @@ trade and diff streams (`depth20` has none of its own, see D7). It is also the g
 C++ feed handler.
 
 ## How it works (current design)
-One WebSocket connection to Binance's market-data-only endpoint, subscribed to three streams through
+One WebSocket connection to Binance's market-data-only endpoint, subscribed to four streams through
 the combined-stream URL:
 
 ```
-wss://data-stream.binance.vision/stream?streams=btcusdt@depth20@100ms/btcusdt@trade/btcusdt@depth@100ms
+wss://data-stream.binance.vision/stream?streams=btcusdt@depth20@100ms/btcusdt@trade/btcusdt@depth@100ms/btcusdt@bookTicker
 ```
 
 Every message arrives wrapped as `{"stream": "<name>", "data": <payload>}`. The recorder reads the
-`stream` field to tell snapshots, trades and diffs apart.
+`stream` field to tell the four message types apart.
 
 Not designed yet: timestamps (Concept 3), number representation (4), storage (5), concurrency (6),
 reliability/reconnects (7), data quality checks (8), deployment (9).
@@ -37,7 +37,9 @@ reliability/reconnects (7), data quality checks (8), deployment (9).
 - `WS_BASE_URL`, `STREAMS`: config constants at the top.
 - `build_combined_url(base, streams) -> str` — **implemented**: builds `<base>/stream?streams=a/b`.
   Keeps Binance's URL format in one testable place.
-  - Fails fast with `ValueError` on an empty list or any uppercase name (Binance requires lowercase).
+  - Fails fast with `ValueError` on an empty list or an uppercase symbol (the part before `@`). Only the symbol must
+    be lowercase: `bookTicker` has a capital T. The first version checked the whole name and wrongly
+    rejected it (fixed 2026-12-23).
     A config typo should crash at startup, not produce a connection that silently receives nothing.
   - Names are joined raw with `/`, not URL-encoded. Rejected `urllib.parse.urlencode`: it would turn
     `@` and `/` into `%40` and `%2F`, which deviates from the format in Binance's docs.
@@ -162,11 +164,15 @@ archive if needed.
 **Rejected:** time gaps alone. No trades for a while can be normal.
 **Limit:** only trades can be refilled. Lost book data stays lost.
 
-### Open: record `btcusdt@bookTicker` as well?
-**Status:** proposed, not decided. Decide in Concept 2, before recording starts.
-**For:** it pushes every best bid/ask update, about 13 per `depth20` snapshot in the sample. OFI is
-defined on those updates; 100 ms snapshots only approximate it.
-**Against:** the largest stream, about 1.7 GB/day of raw JSON, and it has no exchange timestamp.
+### D9. Also record `btcusdt@bookTicker`
+**Decided:** 2026-12-23 (Concept 2)
+**Choice:** a fourth stream on the same connection.
+**Why:** it sends every change of the best bid/ask, about 13 per `depth20` snapshot in the first sample.
+Order flow imbalance (OFI) is defined on those changes, and they can't be added to recorded data later.
+**Rejected:** approximating OFI from 100 ms snapshots. It misses everything between two snapshots.
+**Cost:** about 1.7 GB/day of raw JSON, the largest stream.
+**Limitation:** no exchange timestamp. Its update ID `u` falls inside one diff's `U..u` range, which
+places it within about 100 ms.
 
 ---
 
@@ -192,6 +198,15 @@ relying on them; the API changes.
   flag `m`.
 - **Timestamps:** milliseconds by default. `timeUnit=MICROSECOND` in the URL switches to microseconds.
 
+### Field meanings
+Checked against Binance's docs on **2026-12-23**.
+- Trade `m`: "Is the buyer the market maker?" `true` = the seller was the taker (seller-initiated),
+  `false` = buyer-initiated. `M`: ignore. `T` = trade time, `E` = event time.
+- One taker order that matches several resting orders produces several trades.
+- Diff quantities are the **new total** at that price, not the change. `0` = remove the level.
+- `lastUpdateId` / `u` = the last book change included in the message.
+- `bookTicker`: `u` update ID, `b`/`B` best bid price/quantity, `a`/`A` best ask price/quantity.
+
 ### Measured on the live feed
 4-minute sample on **2026-12-22**. Rough numbers from one short window, not long-run statistics.
 - `depth20`: median interval 100 ms, max 319 ms. All 2,382 `lastUpdateId` values matched a diff `u`.
@@ -200,6 +215,11 @@ relying on them; the API changes.
 - Spread: 1 tick (0.01 USDT) in 100% of snapshots. The 20 levels together span about 1 bp of price.
 - Mid unchanged: 95% of 100 ms steps, 78% over 1 s, 16% over 10 s.
 - An uppercase stream name (`BTCUSDT@trade`) connects without error and delivers nothing.
+
+- 2026-12-22, during a large download on the same network: delays up to about 5.8 s, silences of 4-8 s
+  and one keepalive disconnect, but no breaks in diff IDs. All normal once the download finished.
+- 2026-12-23: messages appear to arrive about 270 ms *before* their event time, so the PC clock runs
+  behind by at least that much (Concept 3).
 
 ### Instrument and fees
 Checked on **2026-12-22** (`exchangeInfo` and Binance's fee page).

@@ -11,15 +11,21 @@ from contextlib import aclosing
 from websockets.asyncio.client import connect
 
 WS_BASE_URL = "wss://data-stream.binance.vision"
-STREAMS = ["btcusdt@depth20@100ms", "btcusdt@trade", "btcusdt@depth@100ms"]
+STREAMS = [
+    "btcusdt@depth20@100ms",
+    "btcusdt@trade",
+    "btcusdt@depth@100ms",
+    "btcusdt@bookTicker",
+]
 
 
 def build_combined_url(base: str, streams: list[str]) -> str:
     """Return the combined-stream URL, e.g. <base>/stream?streams=a/b."""
     if not streams:
         raise ValueError("streams must not be empty")
-    if any(s != s.lower() for s in streams):
-        raise ValueError(f"stream names must be lowercase: {streams}")
+    symbols = [s.split("@")[0] for s in streams]
+    if any(symbol != symbol.lower() for symbol in symbols):
+        raise ValueError(f"symbols must be lowercase: {streams}")
 
     joined = "/".join(streams)
     return f"{base}/stream?streams={joined}"
@@ -46,6 +52,8 @@ def format_message(msg: dict) -> str:
     if "@depth" in stream:
         return (f"DIFF   ids={data['U']}..{data['u']} time={data['E']} "
                 f"changed: {len(data['b'])} bids, {len(data['a'])} asks")
+    if stream.endswith("@bookTicker"):
+        return f"BEST   id={data['u']} bid={data['b']} x {data['B']} ask={data['a']} x {data['A']}"
     raise ValueError(f"unexpected stream: {stream}")
 
 

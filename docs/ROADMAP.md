@@ -8,18 +8,18 @@ Start simple: get a working baseline before attempting any deep learning.
 ## Phase 1 — Data recorder (Python)  ← CURRENT
 Record about one week of data while reading the theory (Phase 2).
 
-**Scope (version 1):** three Binance spot streams for BTCUSDT
+**Scope (version 1):** four Binance spot streams for BTCUSDT
 - `btcusdt@depth20@100ms`: top-20 bid/ask levels, pushed every 100 ms
 - `btcusdt@trade`: every individual trade
 - `btcusdt@depth@100ms`: order book changes (diff stream). Gives `depth20` its missing exchange timestamp and gives the C++ feed handler real data to replay. Recorded only, not processed in Python.
-- *Undecided:* `btcusdt@bookTicker`, every best bid/ask update (needed for exact OFI). Decide in Concept 2, before recording starts.
+- `btcusdt@bookTicker`: every best bid/ask update (needed for exact OFI)
 
 Full order book reconstruction (REST snapshot + diff stream + sequence checks) is deliberately **out of scope** for the Python recorder.
 It becomes the C++ feed handler in Phase 5. The recorder does save REST snapshots, because replaying the diffs needs a starting book.
 
 ### Concept walkthrough (one at a time, decide → implement → review)
 - [x] **1. Push vs pull.** WebSocket streams vs REST polling. Why a recorder must use push. Single vs combined streams.
-- [ ] **2. Message anatomy.** What fields the depth20, trade and diff payloads contain (check the docs). Decide on `bookTicker`. What `lastUpdateId` and the buyer-is-maker flag mean.
+- [x] **2. Message anatomy.** What fields the depth20, trade and diff payloads contain (check the docs). Decide on `bookTicker`. What `lastUpdateId` and the buyer-is-maker flag mean.
 - [ ] **3. Timestamps.** Exchange time vs local receive time. Wall clock vs monotonic clock. Why both matter for later latency simulation. Clock sync on Windows.
 - [ ] **4. Number representation.** Prices and quantities arrive as strings. Floats vs Decimal vs integer ticks. Tick size and lot size from `exchangeInfo`.
 - [ ] **5. Storage schema.** Wide (bid_px_0..19, bid_qty_0..19…) vs long format. Parquet vs CSV. One file per hour per stream. File naming. Flushing buffers.

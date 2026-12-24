@@ -20,12 +20,12 @@ It becomes the C++ feed handler in Phase 5. The recorder does save REST snapshot
 ### Concept walkthrough (one at a time, decide → implement → review)
 - [x] **1. Push vs pull.** WebSocket streams vs REST polling. Why a recorder must use push. Single vs combined streams.
 - [x] **2. Message anatomy.** What fields the depth20, trade and diff payloads contain (check the docs). Decide on `bookTicker`. What `lastUpdateId` and the buyer-is-maker flag mean.
-- [ ] **3. Timestamps.** Exchange time vs local receive time. Wall clock vs monotonic clock. Why both matter for later latency simulation. Clock sync on Windows.
+- [x] **3. Timestamps.** Exchange time vs local receive time. Wall clock vs monotonic clock. Why both matter for later latency simulation. Clock sync on Windows.
 - [ ] **4. Number representation.** Prices and quantities arrive as strings. Floats vs Decimal vs integer ticks. Tick size and lot size from `exchangeInfo`.
 - [ ] **5. Storage schema.** Wide (bid_px_0..19, bid_qty_0..19…) vs long format. Parquet vs CSV. One file per hour per stream. File naming. Flushing buffers.
 - [ ] **6. Concurrency.** asyncio + `websockets`. Producer/consumer queue so disk writes never block receiving. What happens if the queue grows. Measure how much trade bursts delay depth messages.
 - [ ] **7. Reliability.** Ping/pong, forced disconnect after 24h, reconnecting with exponential backoff. Log every gap to a gap log file. Never lose data silently.
-- [ ] **8. Data quality checks.** Crossed books (best bid ≥ best ask), duplicate or non-increasing `lastUpdateId`, time gaps, jumps in trade ID (lost trades, refillable from Binance's public archive), breaks in the diff `U`/`u` sequence. A daily summary script.
+- [ ] **8. Data quality checks.** Crossed books (best bid ≥ best ask), duplicate or non-increasing `lastUpdateId`, time gaps, jumps in trade ID (lost trades, refillable from Binance's public archive), breaks in the diff `U`/`u` sequence. Regularly measure and save the PC clock's error. A daily summary script.
 - [ ] **9. Running 24/7.** Laptop vs cheap VPS, logging, process restart. Disk usage estimate per day.
 - [ ] **10. Validation.** Load the **first hour** into pandas and plot mid-price and spread to prove the pipeline works end to end. Do this before starting the long recording, so a schema bug costs an hour and not a week.
 

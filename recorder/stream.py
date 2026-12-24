@@ -5,6 +5,7 @@ Design and decisions: docs/components/recorder.md
 
 import asyncio
 import json
+import time
 from collections.abc import AsyncIterator
 from contextlib import aclosing
 
@@ -20,7 +21,7 @@ STREAMS = [
 
 
 def build_combined_url(base: str, streams: list[str]) -> str:
-    """Return the combined-stream URL, e.g. <base>/stream?streams=a/b."""
+    """Return the combined-stream URL, with exchange times in microseconds."""
     if not streams:
         raise ValueError("streams must not be empty")
     symbols = [s.split("@")[0] for s in streams]
@@ -28,18 +29,22 @@ def build_combined_url(base: str, streams: list[str]) -> str:
         raise ValueError(f"symbols must be lowercase: {streams}")
 
     joined = "/".join(streams)
-    return f"{base}/stream?streams={joined}"
+    return f"{base}/stream?streams={joined}&timeUnit=MICROSECOND"
 
 
 async def stream_messages(url: str) -> AsyncIterator[dict]:
-    """Connect and yield each message as {"stream": ..., "data": ...}.
+    """Connect and yield each message as {"stream", "data", "recv_wall_ns", "recv_mono_ns"}.
 
     Never ends quietly: raises ConnectionClosed when the connection ends.
     """
     async with connect(url) as ws:
         while True:
             raw = await ws.recv()
-            yield json.loads(raw)
+            wall_ns, mono_ns = time.time_ns(), time.monotonic_ns()
+            msg = json.loads(raw)
+            msg["recv_wall_ns"] = wall_ns
+            msg["recv_mono_ns"] = mono_ns
+            yield msg
 
 
 def format_message(msg: dict) -> str:

@@ -14,13 +14,15 @@ One WebSocket connection to Binance's market-data-only endpoint, subscribed to f
 the combined-stream URL:
 
 ```
-wss://data-stream.binance.vision/stream?streams=btcusdt@depth20@100ms/btcusdt@trade/btcusdt@depth@100ms/btcusdt@bookTicker
+wss://data-stream.binance.vision/stream?streams=btcusdt@depth20@100ms/btcusdt@trade/btcusdt@depth@100ms/btcusdt@bookTicker&timeUnit=MICROSECOND
 ```
 
 Every message arrives wrapped as `{"stream": "<name>", "data": <payload>}`. The recorder reads the
 `stream` field to tell the four message types apart.
 
-Not designed yet: timestamps (Concept 3), number representation (4), storage (5), concurrency (6),
+Each message also gets two local receive times, `recv_wall_ns` and `recv_mono_ns` (D10).
+
+Not designed yet: number representation (4), storage (5), concurrency (6),
 reliability/reconnects (7), data quality checks (8), deployment (9).
 
 ## Files
@@ -174,6 +176,43 @@ Order flow imbalance (OFI) is defined on those changes, and they can't be added 
 **Limitation:** no exchange timestamp. Its update ID `u` falls inside one diff's `U..u` range, which
 places it within about 100 ms.
 
+### D10. Two local receive times per message, taken right after `recv()`
+**Decided:** 2026-12-23 (Concept 3)
+**Choice:** save the wall clock (`time.time_ns()`) and the monotonic clock (`time.monotonic_ns()`), both
+at full precision, before parsing.
+**Why:**
+- Wall clock: gives the date and can be compared with exchange time.
+- Monotonic clock: the only safe way to measure time between two messages, because the wall clock
+  jumps (2.3 s forward and 1.35 s backward seen on this PC).
+- Right after `recv()`: parsing and disk writes would add their own delay to the timestamp.
+
+**Rejected:** wall clock only (jumps); monotonic only (no date, arbitrary zero); stamping after parsing
+or at write time; a rounded wall clock (it couldn't be compared with exchange time).
+**Limits:**
+- Monotonic times are only comparable within one boot of the PC.
+- `recv()` returns when our code reads the message. If our code falls behind, messages wait in buffers
+  first and the timestamp is late.
+- Exchange-to-local delay includes the error of the PC clock.
+
+### D11. Exchange times in microseconds
+**Decided:** 2026-12-23 (Concept 3)
+**Choice:** `timeUnit=MICROSECOND` in the URL.
+**Why:** finer times cost only three more digits and can't be added later. The gain is small so far: in
+24 quiet seconds, 205 trades had 89 distinct microsecond times and 88 distinct millisecond times.
+Trades from one taker order share the exact same time; use the trade ID for their order. Binance's public spot archive also uses microseconds since 2025, so refilled trades (D8) match.
+**Rejected:** the default milliseconds.
+**Watch out:** exchange times are in microseconds, local times in nanoseconds.
+
+### D12. Keep the PC clock synced, and measure its error
+**Decided:** 2026-12-23 (Concept 3)
+**Choice:** the Windows Time service runs automatically (done), and the clock's error against a public
+time server is measured and saved regularly (to build in Concept 8).
+**Why:** syncing keeps errors small and avoids multi-second jumps. Measuring lets us correct delays
+afterwards: `true delay = recv_wall - exchange time - clock error` (error positive = PC ahead).
+**Rejected:** syncing only (Windows still leaves an unknown error); measuring only (big jumps stay).
+**Status:** right after the first sync the PC still measured 50-100 ms ahead of a public time server, so
+don't trust single delay values to better than about 100 ms yet.
+
 ---
 
 ## Verified external facts
@@ -220,6 +259,17 @@ Checked against Binance's docs on **2026-12-23**.
   and one keepalive disconnect, but no breaks in diff IDs. All normal once the download finished.
 - 2026-12-23: messages appear to arrive about 270 ms *before* their event time, so the PC clock runs
   behind by at least that much (Concept 3).
+
+### Clocks on the recording PC
+Measured on **2026-12-23** (Windows 11, Python 3.14.11).
+- Windows moved the clock **forward by 2.3 s** in one step at 12:19 local time. Before that it ran
+  behind (the 270 ms effect above). Afterwards it was about 25 ms ahead of two public time servers, and
+  diffs arrived at least 138 ms after their event time.
+- After sleep, Windows resets the time from the hardware clock. One such step went **backward by 1.35 s**.
+- The Windows Time service was stopped (start type: manual) when checked.
+- `time.time_ns()` is the wall clock and can jump. `time.monotonic_ns()` never goes backward, but its
+  zero point is arbitrary. Both have a smallest step of 100 ns here.
+- `&timeUnit=MICROSECOND` works on the combined URL: `E` and `T` then arrive in microseconds.
 
 ### Instrument and fees
 Checked on **2026-12-22** (`exchangeInfo` and Binance's fee page).
